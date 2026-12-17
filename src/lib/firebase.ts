@@ -174,6 +174,20 @@ export async function markProfileSeen(id: string) {
   await fs.updateDoc(fs.doc(db, "profiles", id), { last_seen: fs.serverTimestamp() });
 }
 
+async function notifyAdmin(kind: "signup" | "favorite") {
+  try {
+    const { auth } = await connect();
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) return;
+    await fetch("/.netlify/functions/notify", {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ kind })
+    });
+  } catch {
+    // Notifications never block account or library actions.
+  }
+}
+
 export async function completeCloudSessionUser(user: CloudUser) {
   let profile = await loadProfile(user.id);
   if (!profile) {
@@ -183,6 +197,7 @@ export async function completeCloudSessionUser(user: CloudUser) {
   await ensureCloudData(user);
   await markProfileSeen(user.id).catch(() => undefined);
   await logActivityEvent(user.id, "sign_in").catch(() => undefined);
+  void notifyAdmin("signup");
   return profile || userToProfileFallback(user);
 }
 
@@ -311,6 +326,7 @@ export async function submitFavoritePick(payload: {
     title: payload.title, image_url: payload.imageUrl || "", reason: payload.reason.trim(),
     created_at: fs.serverTimestamp()
   });
+  if (payload.userId) void notifyAdmin("favorite");
 }
 
 export async function loadMyFavoritePick(id: string): Promise<FavoritePick | null> {

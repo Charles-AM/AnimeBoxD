@@ -556,6 +556,18 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
     }
   };
 
+  if (!isFirebaseConfigured && import.meta.env.PROD) {
+    return (
+      <div className="page-shell grid min-h-screen place-items-center px-4">
+        <Card className="grid max-w-md gap-3 p-5">
+          <h1 className="font-display text-3xl">Accounts are temporarily unavailable</h1>
+          <p className="text-sm text-slate-500">You can still browse AnimeBoxD.</p>
+          <Button onClick={onBrowse}>Continue browsing</Button>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="page-shell min-h-screen">
       <div className="mx-auto grid min-h-screen w-full max-w-4xl content-start px-3 py-4 sm:content-center sm:px-4 sm:py-12">

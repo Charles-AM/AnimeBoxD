@@ -464,7 +464,7 @@ export async function deleteCloudAccount() {
   const google = user.providerData.some((provider: Sdk) => provider.providerId === "google.com");
   if (google) {
     await authApi.reauthenticateWithPopup(user, new authApi.GoogleAuthProvider());
-  } else {
+  } else if (!user.isAnonymous) {
     const password = window.prompt("Enter your password to delete your account.");
     if (!password || !user.email) throw new Error("Account deletion cancelled.");
     await authApi.reauthenticateWithCredential(user, authApi.EmailAuthProvider.credential(user.email, password));

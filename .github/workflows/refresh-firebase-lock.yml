@@ -17,7 +17,7 @@ jobs:
         run: |
           npm install --package-lock-only --ignore-scripts --save-exact firebase@13.5.1
           npm install --package-lock-only --ignore-scripts --save-dev --save-exact vite@6.4.6
-          npm audit fix --package-lock-only --ignore-scripts
+          npm audit fix --package-lock-only --ignore-scripts || true
           npm view firebase-admin version
       - name: Print generated public dependency files
         run: |

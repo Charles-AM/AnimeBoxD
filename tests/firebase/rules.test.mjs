@@ -62,3 +62,16 @@ test("anonymous users own their library and may link their verified email", asyn
   await assertSucceeds(updateDoc(doc(linked, "profiles", "guest"), { email: "guest@example.com" }));
   await assertFails(updateDoc(doc(linked, "profiles", "guest"), { email: "other@example.com" }));
 });
+
+test("legacy admin notifications are private to administrators", async () => {
+  const user = env.authenticatedContext("user").firestore();
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, "admins", "admin"), { role: "admin" });
+    await setDoc(doc(db, "admin_notifications", "notice"), { title: "Notice" });
+  });
+  const admin = env.authenticatedContext("admin").firestore();
+  await assertFails(getDoc(doc(user, "admin_notifications", "notice")));
+  await assertSucceeds(getDoc(doc(admin, "admin_notifications", "notice")));
+  await assertFails(setDoc(doc(admin, "admin_notifications", "other"), { title: "Other" }));
+});

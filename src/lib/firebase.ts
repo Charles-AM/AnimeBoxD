@@ -413,9 +413,9 @@ export async function loadAdminDashboard(): Promise<AdminDashboardData> {
   const recent = (name: string, count: number) =>
     fs.getDocs(fs.query(fs.collection(db, name), fs.orderBy("created_at", "desc"), fs.limit(count)));
   const since = new Date(Date.now() - 30 * 86400000);
-  const [profiles, reports, activity, picks, views, allCount, signedCount] = await Promise.all([
+  const [profiles, reports, activity, picks, legacyNotifications, views, allCount, signedCount] = await Promise.all([
     recent("profiles", 100), recent("user_reports", 50), recent("activity_events", 100),
-    recent("favorite_picks", 50),
+    recent("favorite_picks", 50), recent("admin_notifications", 50),
     fs.getDocs(fs.query(fs.collection(db, "page_views"), fs.where("created_at", ">=", since), fs.orderBy("created_at", "desc"), fs.limit(5000))),
     fs.getCountFromServer(fs.collection(db, "page_views")),
     fs.getCountFromServer(fs.query(fs.collection(db, "page_views"), fs.where("user_id", "!=", null)))
@@ -432,6 +432,8 @@ export async function loadAdminDashboard(): Promise<AdminDashboardData> {
       latest_activity: activity.docs.find((a: Sdk) => a.data().user_id === doc.id)?.data().created_at?.toDate().toISOString()
     };
   }));
+  const importedNotifications = legacyNotifications.docs.map(snapshotRow);
+  const latestImported = importedNotifications[0]?.created_at as string | undefined;
   const notifications = [
     ...profiles.docs.map((doc: Sdk) => {
       const row = snapshotRow(doc);
@@ -445,7 +447,9 @@ export async function loadAdminDashboard(): Promise<AdminDashboardData> {
       const row = snapshotRow(doc);
       return { id: "pick-" + doc.id, kind: "favorite", title: "New favorite pick", body: String(row.title || ""), is_read: false, created_at: row.created_at };
     })
-  ].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 50);
+  ].filter((item) => !latestImported || String(item.created_at) > latestImported)
+    .concat(importedNotifications as any[])
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 50);
   return {
     profiles: profileRows, reports: reports.docs.map(snapshotRow),
     activity: activity.docs.map(snapshotRow), notifications,

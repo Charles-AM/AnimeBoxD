@@ -50,3 +50,15 @@ test("only admins read reports and analytics from other users", async () => {
     session_id: "session", user_id: "alice", page: "home", referrer: "", created_at: serverTimestamp()
   }));
 });
+
+test("anonymous users own their library and may link their verified email", async () => {
+  const guest = env.authenticatedContext("guest", { firebase: { sign_in_provider: "anonymous" } }).firestore();
+  const profile = doc(guest, "profiles", "guest");
+  await assertSucceeds(setDoc(profile, { email: "", username: "Guest", avatar: "✨", bio: "", is_public: false,
+    created_at: serverTimestamp(), last_seen: serverTimestamp() }));
+  await assertSucceeds(setDoc(doc(guest, "user_app_data", "guest"), { data: { library: [] }, updated_at: serverTimestamp() }));
+  await assertFails(updateDoc(profile, { email: "someone@example.com" }));
+  const linked = env.authenticatedContext("guest", { email: "guest@example.com" }).firestore();
+  await assertSucceeds(updateDoc(doc(linked, "profiles", "guest"), { email: "guest@example.com" }));
+  await assertFails(updateDoc(doc(linked, "profiles", "guest"), { email: "other@example.com" }));
+});

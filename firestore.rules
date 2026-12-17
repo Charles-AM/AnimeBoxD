@@ -30,11 +30,12 @@ service cloud.firestore {
       allow list: if admin();
       allow create: if owner(id)
         && request.resource.data.keys().hasOnly(['username','avatar','bio','is_public','email','created_at','last_seen'])
-        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.email == request.auth.token.get('email', '')
         && request.resource.data.created_at == request.time
         && request.resource.data.last_seen == request.time;
       allow update: if owner(id)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['username','avatar','bio','is_public','last_seen']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['username','avatar','bio','is_public','last_seen','email'])
+        && (request.resource.data.email == resource.data.email || (resource.data.email == '' && request.resource.data.email == request.auth.token.get('email', '')));
       allow delete: if owner(id);
     }
     match /user_app_data/{id} {

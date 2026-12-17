@@ -4442,7 +4442,7 @@ function App() {
         setActiveUser(session.user.id);
         setUserId(session.user.id);
         setIsAdmin(Boolean(profile.is_admin));
-        setMemberSince(profile.created_at || session.user.created_at);
+        setMemberSince(profile.created_at || session.user.created_at || "");
         setData({ ...nextData, settings: { ...nextData.settings, username: profile.username, avatar: profile.avatar, bio: profile.bio || nextData.settings.bio, isPublic: profile.is_public } });
         markProfileSeen(session.user.id).catch(() => undefined);
         window.setTimeout(() => setCloudSaveReady(true), 0);

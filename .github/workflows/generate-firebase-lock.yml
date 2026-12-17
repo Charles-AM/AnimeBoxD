@@ -1,0 +1,27 @@
+name: Generate Firebase npm lockfile
+on:
+  push:
+    branches: [migration/firebase-backend]
+    paths: ['.github/workflows/generate-firebase-lock.yml']
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generate dependency lock
+        run: |
+          npm uninstall --package-lock-only --ignore-scripts @supabase/supabase-js
+          npm install --package-lock-only --ignore-scripts --save-exact firebase@11.10.0
+      - name: Print generated public dependency files
+        run: |
+          echo BEGIN_FIREBASE_PACKAGE
+          gzip -c package.json | base64 -w 100
+          echo END_FIREBASE_PACKAGE
+          echo BEGIN_FIREBASE_LOCK
+          gzip -c package-lock.json | base64 -w 100
+          echo END_FIREBASE_LOCK

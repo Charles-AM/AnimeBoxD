@@ -61,6 +61,10 @@ service cloud.firestore {
         && request.resource.data.created_at == request.time;
       allow read, delete: if admin() || (signedIn() && resource.data.user_id == request.auth.uid);
     }
+    match /admin_notifications/{id} {
+      allow read: if admin();
+      allow write: if false;
+    }
     match /user_reports/{id} {
       allow create: if guestOrOwner()
         && request.resource.data.keys().hasOnly(['user_id','name','email','category','priority','message','status','created_at'])

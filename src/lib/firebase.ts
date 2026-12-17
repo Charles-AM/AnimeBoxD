@@ -57,6 +57,7 @@ function connect(): Promise<Services> {
 export type CloudUser = {
   id: string;
   email?: string;
+  is_anonymous?: boolean;
   created_at?: string;
   user_metadata: { username?: string; avatar?: string };
 };
@@ -75,6 +76,7 @@ export type CloudProfile = {
 function mapUser(user: Sdk): CloudUser {
   return {
     id: user.uid,
+    is_anonymous: Boolean(user.isAnonymous),
     email: user.email || undefined,
     created_at: user.metadata?.creationTime ? new Date(user.metadata.creationTime).toISOString() : undefined,
     user_metadata: { username: user.displayName || undefined, avatar: "✨" }
@@ -104,7 +106,7 @@ export function userToProfileFallback(user: CloudUser): CloudProfile {
   return {
     id: user.id,
     email: user.email,
-    username: user.user_metadata.username || user.email?.split("@")[0] || "Anime fan",
+    username: user.user_metadata.username || user.email?.split("@")[0] || (user.is_anonymous ? "Guest" : "Anime fan"),
     avatar: user.user_metadata.avatar || "✨",
     bio: "",
     is_public: false,
@@ -159,7 +161,7 @@ export async function upsertProfile(profile: CloudProfile) {
     is_public: profile.is_public
   };
   if (existing.exists()) {
-    await fs.updateDoc(ref, { ...fields, last_seen: fs.serverTimestamp() });
+    await fs.updateDoc(ref, { ...fields, ...(profile.email && !existing.data().email ? { email: profile.email } : {}), last_seen: fs.serverTimestamp() });
   } else {
     await fs.setDoc(ref, {
       ...fields, email: profile.email || "", created_at: fs.serverTimestamp(),
@@ -197,7 +199,7 @@ export async function completeCloudSessionUser(user: CloudUser) {
   await ensureCloudData(user);
   await markProfileSeen(user.id).catch(() => undefined);
   await logActivityEvent(user.id, "sign_in").catch(() => undefined);
-  void notifyAdmin("signup");
+  if (!user.is_anonymous) void notifyAdmin("signup");
   return profile || userToProfileFallback(user);
 }
 
@@ -227,6 +229,47 @@ export async function signInWithEmail(email: string, password: string) {
   const user = mapUser(credential.user);
   await completeCloudSessionUser(user);
   return { user, session: { user } };
+}
+
+export async function signInAsGuest() {
+  const { auth, authApi } = await connect();
+  const current = auth.currentUser || (await authApi.signInAnonymously(auth)).user;
+  const user = mapUser(current);
+  await completeCloudSessionUser(user);
+  return user;
+}
+
+export async function linkGuestWithGoogle(data: AppData) {
+  const { auth, authApi } = await connect();
+  const guest = auth.currentUser;
+  if (!guest?.isAnonymous) throw new Error("Your guest session has ended.");
+  const provider = new authApi.GoogleAuthProvider();
+  try {
+    const linked = await authApi.linkWithPopup(guest, provider);
+    await linked.user.getIdToken(true);
+    await saveCloudData(guest.uid, data);
+    const profile = await loadProfile(linked.user.uid);
+    if (profile) await upsertProfile({ ...profile, username: profile.username === 'Guest' ? linked.user.displayName || 'Anime fan' : profile.username, email: linked.user.email || undefined });
+  } catch (error) {
+    if ((error as { code?: string }).code !== "auth/credential-already-in-use") throw error;
+    const credential = authApi.GoogleAuthProvider.credentialFromError(error);
+    if (!credential) throw new Error("Google could not finish linking. Your guest library remains on this device.");
+    await saveCloudData(guest.uid, data);
+    const backupKey = `animeboxd-guest-recovery-${guest.uid}`;
+    const guestPick = await loadMyFavoritePick(guest.uid);
+    localStorage.setItem(backupKey, JSON.stringify({ data, guestPick, guestUid: guest.uid }));
+    const signed = await authApi.signInWithCredential(auth, credential);
+    localStorage.setItem(backupKey, JSON.stringify({ data, guestPick, guestUid: guest.uid, targetUid: signed.user.uid }));
+    const existing = await loadCloudData(signed.user.uid);
+    const { mergeGuestData } = await import("./merge-guest");
+    await saveCloudData(signed.user.uid, mergeGuestData(existing, data));
+    if (guestPick && !(await loadMyFavoritePick(signed.user.uid))) {
+      await submitFavoritePick({ userId: signed.user.uid, mediaType: guestPick.media_type, malId: guestPick.mal_id ?? undefined, title: guestPick.title, imageUrl: guestPick.image_url || undefined, reason: guestPick.reason });
+    }
+    localStorage.removeItem(backupKey);
+    await completeCloudSessionUser(mapUser(signed.user));
+  }
+  window.location.reload();
 }
 
 export async function signInWithGoogle() {

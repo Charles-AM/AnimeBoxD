@@ -30,7 +30,7 @@ import {
 import { fixedAnime } from "./lib/fixedAnime";
 import { getAiringToday, getAnime, getAnimeCharacters, getAnimeStaff, getAnimeThemes, getManga, getMangaRecommendations, getRecommendations, getSeasonal, getTopAiring, getUpcomingAnime, searchAnime, searchLightNovels, searchManga, searchManhwa } from "./lib/jikan";
 import { loadData, saveData, setActiveUser } from "./lib/storage";
-import { completeAuthSessionFromUrl, completeCloudSessionUser, createReport, deleteCloudAccount, type FavoriteMediaType, type FavoritePick, getCurrentSession, isFirebaseConfigured, loadAdminDashboard, loadCloudData, loadFavoritePicks, loadMyFavoritePick, loadProfile, logActivityEvent, logPageView, markProfileSeen, resendSignupConfirmation, saveCloudData, sendPasswordResetEmail, signInWithEmail, signInWithGoogle, signOutCloud, signUpWithEmail, submitFavoritePick, updateCloudPassword, upsertProfile, userToProfileFallback } from "./lib/firebase";
+import { completeAuthSessionFromUrl, completeCloudSessionUser, createReport, deleteCloudAccount, type FavoriteMediaType, type FavoritePick, getCurrentSession, signInAsGuest, linkGuestWithGoogle, isFirebaseConfigured, loadAdminDashboard, loadCloudData, loadFavoritePicks, loadMyFavoritePick, loadProfile, logActivityEvent, logPageView, markProfileSeen, resendSignupConfirmation, saveCloudData, sendPasswordResetEmail, signInWithEmail, signInWithGoogle, signOutCloud, signUpWithEmail, submitFavoritePick, updateCloudPassword, upsertProfile, userToProfileFallback } from "./lib/firebase";
 import type { AdminDashboardData, AnimeDetail, AnimeSummary, AppData, ComicMediaType, LibraryEntry, LibraryStatus, MangaDetail, MangaEntry, MangaStatus, MangaSummary, Settings, ThemeMode } from "./types/anime";
 import { CookieBanner, getStoredConsent, type CookieConsent } from "./CookieBanner";
 
@@ -590,9 +590,6 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
                 <GoogleIcon className="h-4 w-4 shrink-0" />
                 {googleLoading ? "Opening Google..." : "Continue with Google"}
               </Button>
-              <button className="button-ghost justify-self-center" onClick={() => setShowEmailForm(true)} type="button">
-                Sign in with email instead
-              </button>
               {onBrowse && (
                 <button className="button-ghost justify-self-center" onClick={onBrowse} type="button">
                   Continue browsing
@@ -686,7 +683,7 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
   );
 }
 
-function Header({ user, theme, isAdmin, streakDays, onThemeChange, onLogout, onHome, onMyStuff, onMyManga, onMyManhwa, onMyLightNovel, onDashboard, onExplore, onProfile, onAdmin, onReportIssue, activePage }: { user: { name: string; avatar: string }; theme: ThemeMode; isAdmin: boolean; streakDays?: number; onThemeChange: (value: ThemeMode) => void; onLogout: () => void; onHome: () => void; onMyStuff: () => void; onMyManga: () => void; onMyManhwa: () => void; onMyLightNovel: () => void; onDashboard: () => void; onExplore: () => void; onProfile: () => void; onAdmin: () => void; onReportIssue: () => void; activePage: AppPage }) {
+function Header({ user, isGuest, onLinkGoogle, theme, isAdmin, streakDays, onThemeChange, onLogout, onHome, onMyStuff, onMyManga, onMyManhwa, onMyLightNovel, onDashboard, onExplore, onProfile, onAdmin, onReportIssue, activePage }: { user: { name: string; avatar: string }; isGuest?: boolean; onLinkGoogle?: () => void; theme: ThemeMode; isAdmin: boolean; streakDays?: number; onThemeChange: (value: ThemeMode) => void; onLogout: () => void; onHome: () => void; onMyStuff: () => void; onMyManga: () => void; onMyManhwa: () => void; onMyLightNovel: () => void; onDashboard: () => void; onExplore: () => void; onProfile: () => void; onAdmin: () => void; onReportIssue: () => void; activePage: AppPage }) {
   return (
     <header className="sticky top-0 z-20 border-b border-white/60 bg-white/80 backdrop-blur dark:border-slate-800 dark:bg-slate-950/85">
       <div className="mx-auto flex max-w-6xl flex-col gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-3 lg:flex-row lg:items-center lg:justify-between">
@@ -714,6 +711,7 @@ function Header({ user, theme, isAdmin, streakDays, onThemeChange, onLogout, onH
           <button className={nb(activePage === "manhwa")} onClick={onMyManhwa}><BookOpen className="h-3.5 w-3.5 sm:h-4 sm:w-4" /><span className="hidden sm:inline">My Manhwa</span><span className="sm:hidden">Manhwa</span></button>
           <button className={nb(activePage === "light-novel")} onClick={onMyLightNovel}><BookOpen className="h-3.5 w-3.5 sm:h-4 sm:w-4" /><span className="hidden sm:inline">Light Novels</span><span className="sm:hidden">LN</span></button>
           <button className={nb(activePage === "dashboard")} onClick={onDashboard}><span className="hidden sm:inline">Dashboard</span><span className="sm:hidden">Dash</span></button>
+          {isGuest && <button className={nb(false)} onClick={onLinkGoogle}>Link Google</button>}
           {isAdmin && <button className={nb(activePage === "admin")} onClick={onAdmin}>Admin</button>}
           <button className="inline-flex shrink-0 items-center justify-center rounded-xl border border-slate-200/70 bg-white/80 p-1.5 text-slate-600 transition hover:border-teal-400 hover:text-teal-600 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300 sm:gap-1.5 sm:px-2.5 sm:py-2" onClick={onReportIssue} title="Report issue" type="button">
             <Mail className="h-3.5 w-3.5 sm:h-4 sm:w-4" /><span className="hidden sm:inline text-xs sm:text-sm font-semibold">Report</span>
@@ -1755,7 +1753,7 @@ function hasSeenFavoritePrompt() {
   }
 }
 
-function FavoritePickPrompt({ userId, onRequestSignIn, onActiveChange }: { userId?: string; onRequestSignIn?: (message: string) => void; onActiveChange?: (active: boolean) => void }) {
+function FavoritePickPrompt({ userId, onEnsureGuest, onRequestSignIn, onActiveChange }: { userId?: string; onEnsureGuest?: () => Promise<string>; onRequestSignIn?: (message: string) => void; onActiveChange?: (active: boolean) => void }) {
   const [dismissed, setDismissed] = useState(hasSeenFavoritePrompt);
   const [checkingExisting, setCheckingExisting] = useState(Boolean(userId));
   const [query, setQuery] = useState("");
@@ -1834,8 +1832,9 @@ function FavoritePickPrompt({ userId, onRequestSignIn, onActiveChange }: { userI
     setSubmitting(true);
     setError("");
     try {
+      const uid = userId || (onEnsureGuest ? await onEnsureGuest() : undefined);
       await submitFavoritePick({
-        userId,
+        userId: uid,
         mediaType: selected.kind,
         malId: selected.mal_id,
         title: selected.title,
@@ -2289,6 +2288,7 @@ function HomePage({
   addAnime,
   addManga,
   userId,
+  onEnsureGuest,
   onRequestSignIn,
   libraryAnimeIds,
   libraryMangaIds,
@@ -2299,6 +2299,7 @@ function HomePage({
   addAnime: (anime: AnimeSummary) => void;
   addManga?: (manga: MangaSummary) => void;
   userId?: string;
+  onEnsureGuest?: () => Promise<string>;
   onRequestSignIn?: (message: string) => void;
   libraryAnimeIds?: number[];
   libraryMangaIds?: number[];
@@ -2370,7 +2371,7 @@ function HomePage({
         </div>
       </Card>
 
-      <FavoritePickPrompt userId={userId} onRequestSignIn={onRequestSignIn} onActiveChange={setFavoritePromptActive} />
+      <FavoritePickPrompt userId={userId} onEnsureGuest={onEnsureGuest} onRequestSignIn={onRequestSignIn} onActiveChange={setFavoritePromptActive} />
       <CommunityFavoritesBoard onAddAnime={addAnime} onAddManga={addManga} />
       <TonightsPick
         userId={userId}
@@ -4406,6 +4407,8 @@ function AdminPage({ onBack }: { onBack: () => void }) {
 
 function App() {
   const [userId, setUserId] = useState("");
+  const [isGuest, setIsGuest] = useState(false);
+  const guestSessionRef = useRef<Promise<string> | null>(null);
   const [data, setData] = useState<AppData>(() => loadData());
   const [authLoading, setAuthLoading] = useState(isFirebaseConfigured);
   const [cloudSaveReady, setCloudSaveReady] = useState(!isFirebaseConfigured);
@@ -4453,6 +4456,7 @@ function App() {
         setCloudSaveReady(false);
         setActiveUser(session.user.id);
         setUserId(session.user.id);
+        setIsGuest(Boolean(session.user.is_anonymous));
         setIsAdmin(Boolean(profile.is_admin));
         setMemberSince(profile.created_at || session.user.created_at || "");
         setData({ ...nextData, settings: { ...nextData.settings, username: profile.username, avatar: profile.avatar, bio: profile.bio || nextData.settings.bio, isPublic: profile.is_public } });
@@ -4493,6 +4497,38 @@ function App() {
     }, 500);
     return () => window.clearTimeout(timer);
   }, [cloudSaveReady, data, userId]);
+
+  const ensureGuest = async (): Promise<string> => {
+    if (userId) return userId;
+    if (!guestSessionRef.current) {
+      guestSessionRef.current = (async () => {
+        const user = await signInAsGuest();
+        const profile = (await loadProfile(user.id)) || userToProfileFallback(user);
+        const saved = await loadCloudData(user.id);
+        setCloudSaveReady(false);
+        setActiveUser(user.id);
+        setUserId(user.id);
+        setIsGuest(Boolean(user.is_anonymous));
+        setIsAdmin(Boolean(profile.is_admin));
+        setMemberSince(profile.created_at || user.created_at || "");
+        setData({ ...saved, settings: { ...saved.settings, username: profile.username, avatar: profile.avatar, bio: profile.bio || saved.settings.bio, isPublic: profile.is_public } });
+        window.setTimeout(() => setCloudSaveReady(true), 0);
+        return user.id;
+      })().finally(() => { guestSessionRef.current = null; });
+    }
+    return guestSessionRef.current;
+  };
+
+  const linkGoogle = async () => {
+    try {
+      setSaveError("");
+      setCloudSaveReady(false);
+      await linkGuestWithGoogle(data);
+    } catch (err) {
+      setCloudSaveReady(true);
+      setSaveError(friendlyAuthError(err, "Could not link Google. Your guest library remains on this device."));
+    }
+  };
 
   const updateData = (patch: Partial<AppData>) => setData((prev) => ({ ...prev, ...patch }));
   const logEvent = (eventType: string, metadata: Record<string, unknown> = {}) => {
@@ -4566,6 +4602,7 @@ function App() {
     setCloudSaveReady(!user.isCloud);
     setActiveUser(user.id);
     setUserId(user.id);
+    setIsGuest(false);
     setIsAdmin(Boolean(user.isAdmin));
     setMemberSince(user.memberSince || "");
     setPage("home");
@@ -4584,6 +4621,7 @@ function App() {
     setCloudSaveReady(false);
     setActiveUser("");
     setUserId("");
+    setIsGuest(false);
     setIsAdmin(false);
     setMemberSince("");
     setData(loadData());
@@ -4594,7 +4632,7 @@ function App() {
   };
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || isGuest) return;
     let timeoutId: number | undefined;
     const signOutForInactivity = () => {
       handleLogout("You were signed out after being inactive. Sign in again to continue.");
@@ -4626,7 +4664,7 @@ function App() {
       activityEvents.forEach((eventName) => window.removeEventListener(eventName, recordActivity));
       document.removeEventListener("visibilitychange", checkVisibility);
     };
-  }, [userId]);
+  }, [userId, isGuest]);
 
   const handleDeleteAccount = async () => {
     setSaveError("");
@@ -4723,6 +4761,7 @@ function App() {
     const noop = () => {};
     return (
       <div className="page-shell min-h-screen text-slate-900 dark:text-slate-100">
+        {saveError && <p role="alert" className="mx-auto max-w-6xl px-4 text-rose-600">{saveError}</p>}
         <PublicHeader
           theme={data.settings.theme}
           activePage={page}
@@ -4771,14 +4810,28 @@ function App() {
         {page === "add" && selectedAnime && (
           <AddEntryPage
             anime={selectedAnime}
-            onSave={guestSave}
+            onSave={async (entry) => {
+              try {
+                await ensureGuest();
+                addEntry(entry);
+                setSelectedAnime(null);
+                setPage("stuff");
+              } catch (err) { setSaveError(friendlyAuthError(err, "Could not start your guest session.")); }
+            }}
             onCancel={() => { setSelectedAnime(null); setPage("stuff"); }}
           />
         )}
         {page === "add-manga" && selectedManga && (
           <AddMangaPage
             manga={selectedManga}
-            onSave={guestSave}
+            onSave={async (entry) => {
+              try {
+                await ensureGuest();
+                addMangaEntry(entry);
+                setSelectedManga(null);
+                setPage(entry.mediaType === "manhwa" ? "manhwa" : entry.mediaType === "light-novel" ? "light-novel" : "manga");
+              } catch (err) { setSaveError(friendlyAuthError(err, "Could not start your guest session.")); }
+            }}
             onCancel={() => { setSelectedManga(null); setPage(selectedManga.mediaType === "manhwa" ? "manhwa" : selectedManga.mediaType === "light-novel" ? "light-novel" : "manga"); }}
           />
         )}
@@ -4786,6 +4839,7 @@ function App() {
           <HomePage
             addAnime={startAddFlow}
             addManga={startAddMangaFlow}
+            onEnsureGuest={ensureGuest}
             userId={userId}
             onRequestSignIn={(msg) => {
               setAuthNotice(msg);
@@ -4810,6 +4864,8 @@ function App() {
     <div className="page-shell min-h-screen text-slate-900 dark:text-slate-100">
       <Header
         user={{ name: data.settings.username, avatar: data.settings.avatar }}
+        isGuest={isGuest}
+        onLinkGoogle={linkGoogle}
         theme={data.settings.theme}
         isAdmin={isAdmin}
         streakDays={data.settings.streakDays}
@@ -4831,7 +4887,7 @@ function App() {
       {reportOpen && <ReportIssueModal userId={userId} onClose={() => setReportOpen(false)} />}
       <CookieBanner onConsent={setConsent} />
       {confirmAction === "logout" && (
-        <ConfirmModal title="Sign out?" message="Your latest changes are saved to your account before you leave." confirmLabel="Sign out" tone="neutral" onCancel={() => setConfirmAction(null)} onConfirm={handleLogout} />
+        <ConfirmModal title="Sign out?" message={isGuest ? "Link Google first to keep your guest library across devices. Signing out may make this guest library inaccessible." : "Your latest changes are saved to your account before you leave."} confirmLabel="Sign out" tone="neutral" onCancel={() => setConfirmAction(null)} onConfirm={handleLogout} />
       )}
       {confirmAction === "delete-account" && (
         <ConfirmModal title="Delete account" message="This permanently removes your account and saved AnimeBoxD data. This cannot be undone." confirmLabel="Delete account" requiresText="DELETE" onCancel={() => setConfirmAction(null)} onConfirm={handleDeleteAccount} />

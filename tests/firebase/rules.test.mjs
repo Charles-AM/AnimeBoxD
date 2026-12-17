@@ -1,0 +1,52 @@
+import { readFile } from "node:fs/promises";
+import { after, before, beforeEach, test } from "node:test";
+import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
+import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "firebase/firestore";
+
+let env;
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: "demo-animeboxd",
+    firestore: { rules: await readFile("firestore.rules", "utf8") }
+  });
+});
+beforeEach(async () => { await env.clearFirestore(); });
+after(async () => { if (env) await env.cleanup(); });
+
+test("private library belongs to its owner", async () => {
+  const alice = env.authenticatedContext("alice").firestore();
+  const bob = env.authenticatedContext("bob").firestore();
+  const ref = doc(alice, "user_app_data", "alice");
+  await assertSucceeds(setDoc(ref, { data: { library: [] }, updated_at: serverTimestamp() }));
+  await assertSucceeds(getDoc(ref));
+  await assertFails(getDoc(doc(bob, "user_app_data", "alice")));
+  await assertFails(setDoc(doc(bob, "user_app_data", "alice"), { data: {}, updated_at: serverTimestamp() }));
+});
+
+test("users cannot grant themselves administrator access", async () => {
+  const alice = env.authenticatedContext("alice", { email: "alice@example.com" }).firestore();
+  await assertFails(setDoc(doc(alice, "admins", "alice"), { role: "admin" }));
+  const profile = doc(alice, "profiles", "alice");
+  await assertSucceeds(setDoc(profile, {
+    email: "alice@example.com", username: "Alice", avatar: "✨", bio: "", is_public: false,
+    created_at: serverTimestamp(), last_seen: serverTimestamp()
+  }));
+  await assertFails(updateDoc(profile, { is_admin: true }));
+});
+
+test("only admins read reports and analytics from other users", async () => {
+  const guest = env.unauthenticatedContext().firestore();
+  const alice = env.authenticatedContext("alice").firestore();
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), "admins", "admin"), { role: "admin" });
+  });
+  const admin = env.authenticatedContext("admin").firestore();
+  const report = doc(guest, "user_reports", "report1");
+  await assertSucceeds(setDoc(report, { user_id: null, name: "", email: "", category: "Suggestion",
+    priority: "Normal", message: "Hello", status: "new", created_at: serverTimestamp() }));
+  await assertFails(getDoc(doc(alice, "user_reports", "report1")));
+  await assertSucceeds(getDoc(doc(admin, "user_reports", "report1")));
+  await assertFails(setDoc(doc(guest, "page_views", "view1"), {
+    session_id: "session", user_id: "alice", page: "home", referrer: "", created_at: serverTimestamp()
+  }));
+});

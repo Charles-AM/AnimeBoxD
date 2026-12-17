@@ -1,9 +1,12 @@
 node_modules
 dist/
-
-# Environment variables — never commit real secrets
 .env
-.env.local
-.env.*.local
-supabase/.env
+.env.*
+!.env.example
 supabase/.temp/
+*.private.json
+*.service-account.json
+*serviceAccount*.json
+firebase-debug.log*
+firestore-debug.log*
+.firebase/

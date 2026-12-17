@@ -1,0 +1,15 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    {
+      "collectionGroup": "user_app_data",
+      "fieldPath": "data",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "activity_events",
+      "fieldPath": "metadata",
+      "indexes": []
+    }
+  ]
+}

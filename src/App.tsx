@@ -30,9 +30,9 @@ import {
 import { fixedAnime } from "./lib/fixedAnime";
 import { getAiringToday, getAnime, getAnimeCharacters, getAnimeStaff, getAnimeThemes, getManga, getMangaRecommendations, getRecommendations, getSeasonal, getTopAiring, getUpcomingAnime, searchAnime, searchLightNovels, searchManga, searchManhwa } from "./lib/jikan";
 import { loadData, saveData, setActiveUser } from "./lib/storage";
-import { completeAuthSessionFromUrl, completeCloudSessionUser, createReport, deleteCloudAccount, type FavoriteMediaType, type FavoritePick, getCurrentSession, isSupabaseConfigured, loadAdminDashboard, loadCloudData, loadFavoritePicks, loadMyFavoritePick, loadProfile, logActivityEvent, logPageView, markProfileSeen, resendSignupConfirmation, saveCloudData, sendPasswordResetEmail, signInWithEmail, signInWithGoogle, signOutCloud, signUpWithEmail, submitFavoritePick, updateCloudPassword, upsertProfile, userToProfileFallback } from "./lib/supabase";
+import { completeAuthSessionFromUrl, completeCloudSessionUser, createReport, deleteCloudAccount, type FavoriteMediaType, type FavoritePick, getCurrentSession, signInAsGuest, linkGuestWithGoogle, recoverGuestMerges, isFirebaseConfigured, loadAdminDashboard, loadCloudData, loadFavoritePicks, loadMyFavoritePick, loadProfile, logActivityEvent, logPageView, markProfileSeen, resendSignupConfirmation, saveCloudData, sendPasswordResetEmail, signInWithEmail, signInWithGoogle, signOutCloud, signUpWithEmail, submitFavoritePick, updateCloudPassword, upsertProfile, userToProfileFallback } from "./lib/firebase";
 import type { AdminDashboardData, AnimeDetail, AnimeSummary, AppData, ComicMediaType, LibraryEntry, LibraryStatus, MangaDetail, MangaEntry, MangaStatus, MangaSummary, Settings, ThemeMode } from "./types/anime";
-import { CookieBanner } from "./CookieBanner";
+import { CookieBanner, getStoredConsent, type CookieConsent } from "./CookieBanner";
 
 type UserAccount = { id: string; name: string; avatar: string; passcode: string; email?: string; isCloud?: boolean; isAdmin?: boolean; memberSince?: string };
 
@@ -124,19 +124,19 @@ function friendlyAuthError(error: unknown, fallback = "Something went wrong. Ple
   if (normalized.includes("auth session missing") || normalized.includes("session missing")) {
     return "This sign-in link has expired or was already used. Please request a fresh email and try again.";
   }
-  if (normalized.includes("invalid login credentials")) {
+  if (normalized.includes("invalid-credential") || normalized.includes("wrong-password") || normalized.includes("user-not-found") || normalized.includes("invalid login credentials")) {
     return "That email or password does not look right.";
   }
   if (normalized.includes("email not confirmed") || normalized.includes("email_not_confirmed")) {
     return "Please confirm your email before signing in.";
   }
-  if (normalized.includes("user already registered") || normalized.includes("already registered")) {
+  if (normalized.includes("email-already-in-use") || normalized.includes("user already registered") || normalized.includes("already registered")) {
     return "An account already exists for this email. Sign in instead.";
   }
   if (normalized.includes("password")) {
     return "Please use a stronger password with at least 8 characters, including letters and numbers.";
   }
-  if (normalized.includes("rate limit") || normalized.includes("too many")) {
+  if (normalized.includes("too-many-requests") || normalized.includes("rate limit") || normalized.includes("too many")) {
     return "Too many tries right now. Please wait a minute, then try again.";
   }
   if (normalized.includes("failed to fetch") || normalized.includes("networkerror") || normalized.includes("network request failed")) {
@@ -334,7 +334,7 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
   }, [initialNotice]);
 
   useEffect(() => {
-    if (isSupabaseConfigured) return;
+    if (isFirebaseConfigured) return;
     const nextUsers = ensureDemoUser(loadUsers());
     saveUsers(nextUsers);
   }, []);
@@ -356,7 +356,7 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
       }
 
       try {
-        if (isSupabaseConfigured && hasAuthPayload) {
+        if (isFirebaseConfigured && hasAuthPayload) {
           const result = await completeAuthSessionFromUrl();
           if (cancelled) return;
           if (result?.type === "recovery") {
@@ -408,7 +408,7 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
   const submit = async () => {
     setError("");
     setNotice("");
-    if (isSupabaseConfigured) {
+    if (isFirebaseConfigured) {
       if (!email.trim() || !passcode.trim() || (mode === "signup" && !name.trim())) {
         setError(mode === "signup" ? "Add your name, email, and password." : "Add your email and password.");
         return;
@@ -503,7 +503,9 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
     setResending(true);
     setError("");
     try {
-      await resendSignupConfirmation(targetEmail);
+      const password = window.prompt("Enter your password to resend the verification email.");
+      if (!password) return;
+      await resendSignupConfirmation(targetEmail, password);
       setSignupEmail(targetEmail);
       setNotice("Verification email sent again. Check your inbox and spam folder.");
     } catch (err) {
@@ -554,6 +556,18 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
     }
   };
 
+  if (!isFirebaseConfigured && import.meta.env.PROD) {
+    return (
+      <div className="page-shell grid min-h-screen place-items-center px-4">
+        <Card className="grid max-w-md gap-3 p-5">
+          <h1 className="font-display text-3xl">Accounts are temporarily unavailable</h1>
+          <p className="text-sm text-slate-500">You can still browse AnimeBoxD.</p>
+          <Button onClick={onBrowse}>Continue browsing</Button>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="page-shell min-h-screen">
       <div className="mx-auto grid min-h-screen w-full max-w-4xl content-start px-3 py-4 sm:content-center sm:px-4 sm:py-12">
@@ -562,7 +576,7 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
             <div className="min-w-0">
               <p className="text-xs uppercase tracking-[0.3em] text-teal-500">Animeboxd</p>
               <h1 className="font-display text-4xl leading-tight sm:text-5xl">Welcome back</h1>
-              <p className="text-sm text-slate-500">{isSupabaseConfigured ? "Your anime, manga, and manhwa shelf — synced everywhere." : "Pick up where you left off."}</p>
+              <p className="text-sm text-slate-500">{isFirebaseConfigured ? "Your anime, manga, and manhwa shelf — synced everywhere." : "Pick up where you left off."}</p>
             </div>
             <Film className="h-10 w-10 shrink-0 text-teal-500" />
           </div>
@@ -570,15 +584,12 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
             <div className="rounded-xl border border-teal-300 bg-teal-50 px-3 py-2 text-sm font-bold text-teal-900 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-100">
               Reset password
             </div>
-          ) : isSupabaseConfigured && !showEmailForm ? (
+          ) : isFirebaseConfigured && !showEmailForm ? (
             <div className="grid gap-3">
               <Button className="w-full bg-white text-slate-900 hover:bg-slate-100 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100" onClick={continueWithGoogle} disabled={googleLoading}>
                 <GoogleIcon className="h-4 w-4 shrink-0" />
                 {googleLoading ? "Opening Google..." : "Continue with Google"}
               </Button>
-              <button className="button-ghost justify-self-center" onClick={() => setShowEmailForm(true)} type="button">
-                Sign in with email instead
-              </button>
               {onBrowse && (
                 <button className="button-ghost justify-self-center" onClick={onBrowse} type="button">
                   Continue browsing
@@ -587,7 +598,7 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
             </div>
           ) : (
             <>
-              {isSupabaseConfigured && (
+              {isFirebaseConfigured && (
                 <button className="button-ghost justify-self-start" onClick={() => setShowEmailForm(false)} type="button">
                   ← Use Google instead
                 </button>
@@ -602,28 +613,28 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
               </div>
             </>
           )}
-          {(resetMode || showEmailForm || !isSupabaseConfigured) && (
+          {(resetMode || showEmailForm || !isFirebaseConfigured) && (
           <div className="grid gap-4">
-            {(!resetMode && (!isSupabaseConfigured || mode === "signup")) && (
+            {(!resetMode && (!isFirebaseConfigured || mode === "signup")) && (
               <Field label="Display name">
                 <input className={inputClass()} placeholder="e.g. Mirai" value={name} onChange={(event) => setName(event.target.value)} />
               </Field>
             )}
-            {isSupabaseConfigured && !resetMode && (
+            {isFirebaseConfigured && !resetMode && (
               <Field label="Email">
                 <input className={inputClass()} type="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} />
               </Field>
             )}
-            <Field label={resetMode ? "New password" : isSupabaseConfigured ? "Password" : "Passcode"}>
+            <Field label={resetMode ? "New password" : isFirebaseConfigured ? "Password" : "Passcode"}>
               <input
                 className={inputClass()}
                 type="password"
-                placeholder={isSupabaseConfigured ? "At least 8 characters" : "Simple passcode"}
+                placeholder={isFirebaseConfigured ? "At least 8 characters" : "Simple passcode"}
                 value={passcode}
                 onChange={(event) => setPasscode(event.target.value)}
               />
             </Field>
-            {isSupabaseConfigured && (mode === "signup" || resetMode) && (
+            {isFirebaseConfigured && (mode === "signup" || resetMode) && (
               <p className={clsx("text-xs", passcode && !passwordMeetsRules ? "text-amber-600 dark:text-amber-300" : "text-slate-500")}>
                 Passwords need at least 8 characters with letters and numbers.
               </p>
@@ -632,7 +643,7 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
             {notice && (
               <div className="grid gap-2 rounded-xl bg-teal-50 px-3 py-2 text-sm text-teal-800 dark:bg-teal-950/40 dark:text-teal-100">
                 <p>{notice}</p>
-                {isSupabaseConfigured && signupEmail && (
+                {isFirebaseConfigured && signupEmail && (
                   <button className="justify-self-start text-sm font-black text-teal-700 underline decoration-teal-300 underline-offset-4 disabled:opacity-50 dark:text-teal-200" onClick={resendVerification} disabled={resending} type="button">
                     {resending ? "Sending..." : "Resend verification email"}
                   </button>
@@ -640,7 +651,7 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
               </div>
             )}
             <Button onClick={resetMode ? updatePassword : submit} disabled={loading}>{loading ? "One moment..." : resetMode ? "Update password" : mode === "signup" ? "Create account" : "Sign in"}</Button>
-            {isSupabaseConfigured && mode === "signin" && !resetMode && (
+            {isFirebaseConfigured && mode === "signin" && !resetMode && (
               <button className="button-ghost justify-self-start" onClick={sendResetEmail} disabled={resetSending} type="button">
                 {resetSending ? "Sending reset link..." : "Forgot password?"}
               </button>
@@ -650,7 +661,7 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
                 Back to sign in
               </button>
             )}
-            {!isSupabaseConfigured && !resetMode && <button className="button-ghost" onClick={loginDemo}>Use demo user</button>}
+            {!isFirebaseConfigured && !resetMode && <button className="button-ghost" onClick={loginDemo}>Use demo user</button>}
             {onBrowse && !resetMode && (
               <button className="button-ghost" onClick={onBrowse} type="button">
                 Continue browsing
@@ -672,7 +683,7 @@ function AuthPage({ initialNotice, onBrowse, onLogin }: { initialNotice?: string
   );
 }
 
-function Header({ user, theme, isAdmin, streakDays, onThemeChange, onLogout, onHome, onMyStuff, onMyManga, onMyManhwa, onMyLightNovel, onDashboard, onExplore, onProfile, onAdmin, onReportIssue, activePage }: { user: { name: string; avatar: string }; theme: ThemeMode; isAdmin: boolean; streakDays?: number; onThemeChange: (value: ThemeMode) => void; onLogout: () => void; onHome: () => void; onMyStuff: () => void; onMyManga: () => void; onMyManhwa: () => void; onMyLightNovel: () => void; onDashboard: () => void; onExplore: () => void; onProfile: () => void; onAdmin: () => void; onReportIssue: () => void; activePage: AppPage }) {
+function Header({ user, isGuest, onLinkGoogle, theme, isAdmin, streakDays, onThemeChange, onLogout, onHome, onMyStuff, onMyManga, onMyManhwa, onMyLightNovel, onDashboard, onExplore, onProfile, onAdmin, onReportIssue, activePage }: { user: { name: string; avatar: string }; isGuest?: boolean; onLinkGoogle?: () => void; theme: ThemeMode; isAdmin: boolean; streakDays?: number; onThemeChange: (value: ThemeMode) => void; onLogout: () => void; onHome: () => void; onMyStuff: () => void; onMyManga: () => void; onMyManhwa: () => void; onMyLightNovel: () => void; onDashboard: () => void; onExplore: () => void; onProfile: () => void; onAdmin: () => void; onReportIssue: () => void; activePage: AppPage }) {
   return (
     <header className="sticky top-0 z-20 border-b border-white/60 bg-white/80 backdrop-blur dark:border-slate-800 dark:bg-slate-950/85">
       <div className="mx-auto flex max-w-6xl flex-col gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-3 lg:flex-row lg:items-center lg:justify-between">
@@ -700,6 +711,7 @@ function Header({ user, theme, isAdmin, streakDays, onThemeChange, onLogout, onH
           <button className={nb(activePage === "manhwa")} onClick={onMyManhwa}><BookOpen className="h-3.5 w-3.5 sm:h-4 sm:w-4" /><span className="hidden sm:inline">My Manhwa</span><span className="sm:hidden">Manhwa</span></button>
           <button className={nb(activePage === "light-novel")} onClick={onMyLightNovel}><BookOpen className="h-3.5 w-3.5 sm:h-4 sm:w-4" /><span className="hidden sm:inline">Light Novels</span><span className="sm:hidden">LN</span></button>
           <button className={nb(activePage === "dashboard")} onClick={onDashboard}><span className="hidden sm:inline">Dashboard</span><span className="sm:hidden">Dash</span></button>
+          {isGuest && <button className={nb(false)} onClick={onLinkGoogle}>Link Google</button>}
           {isAdmin && <button className={nb(activePage === "admin")} onClick={onAdmin}>Admin</button>}
           <button className="inline-flex shrink-0 items-center justify-center rounded-xl border border-slate-200/70 bg-white/80 p-1.5 text-slate-600 transition hover:border-teal-400 hover:text-teal-600 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300 sm:gap-1.5 sm:px-2.5 sm:py-2" onClick={onReportIssue} title="Report issue" type="button">
             <Mail className="h-3.5 w-3.5 sm:h-4 sm:w-4" /><span className="hidden sm:inline text-xs sm:text-sm font-semibold">Report</span>
@@ -817,7 +829,7 @@ function ReportIssueModal({ onClose, userId }: { onClose: () => void; userId?: s
     setError("");
 
     try {
-      if (isSupabaseConfigured) {
+      if (isFirebaseConfigured) {
         try {
           await createReport({
             userId,
@@ -851,7 +863,7 @@ function ReportIssueModal({ onClose, userId }: { onClose: () => void; userId?: s
         })
       });
 
-      if (!response.ok && !isSupabaseConfigured) throw new Error("The report could not be sent right now.");
+      if (!response.ok && !isFirebaseConfigured) throw new Error("The report could not be sent right now.");
       localStorage.setItem(REPORT_RATE_KEY, String(Date.now()));
       setStatus("sent");
       form.reset();
@@ -1741,7 +1753,7 @@ function hasSeenFavoritePrompt() {
   }
 }
 
-function FavoritePickPrompt({ userId, onRequestSignIn, onActiveChange }: { userId?: string; onRequestSignIn?: (message: string) => void; onActiveChange?: (active: boolean) => void }) {
+function FavoritePickPrompt({ userId, onEnsureGuest, onRequestSignIn, onActiveChange }: { userId?: string; onEnsureGuest?: () => Promise<string>; onRequestSignIn?: (message: string) => void; onActiveChange?: (active: boolean) => void }) {
   const [dismissed, setDismissed] = useState(hasSeenFavoritePrompt);
   const [checkingExisting, setCheckingExisting] = useState(Boolean(userId));
   const [query, setQuery] = useState("");
@@ -1761,12 +1773,12 @@ function FavoritePickPrompt({ userId, onRequestSignIn, onActiveChange }: { userI
     // unanswered. Once a pick is submitted, the site should be fully visible
     // again immediately — the save-account ask below is a normal, unblurred
     // part of the success card, not a reason to keep spotlighting.
-    const active = isSupabaseConfigured && !checkingExisting && !dismissed && !submitted;
+    const active = isFirebaseConfigured && !checkingExisting && !dismissed && !submitted;
     onActiveChange?.(active);
   }, [checkingExisting, dismissed, submitted]);
 
   useEffect(() => {
-    if (!userId || !isSupabaseConfigured) {
+    if (!userId || !isFirebaseConfigured) {
       setCheckingExisting(false);
       return;
     }
@@ -1820,8 +1832,9 @@ function FavoritePickPrompt({ userId, onRequestSignIn, onActiveChange }: { userI
     setSubmitting(true);
     setError("");
     try {
+      const uid = userId || (onEnsureGuest ? await onEnsureGuest() : undefined);
       await submitFavoritePick({
-        userId,
+        userId: uid,
         mediaType: selected.kind,
         malId: selected.mal_id,
         title: selected.title,
@@ -1837,7 +1850,7 @@ function FavoritePickPrompt({ userId, onRequestSignIn, onActiveChange }: { userI
     }
   };
 
-  if (!isSupabaseConfigured || dismissed || checkingExisting) return null;
+  if (!isFirebaseConfigured || dismissed || checkingExisting) return null;
 
   if (submitted && selected) {
     return (
@@ -2275,6 +2288,7 @@ function HomePage({
   addAnime,
   addManga,
   userId,
+  onEnsureGuest,
   onRequestSignIn,
   libraryAnimeIds,
   libraryMangaIds,
@@ -2285,6 +2299,7 @@ function HomePage({
   addAnime: (anime: AnimeSummary) => void;
   addManga?: (manga: MangaSummary) => void;
   userId?: string;
+  onEnsureGuest?: () => Promise<string>;
   onRequestSignIn?: (message: string) => void;
   libraryAnimeIds?: number[];
   libraryMangaIds?: number[];
@@ -2356,7 +2371,7 @@ function HomePage({
         </div>
       </Card>
 
-      <FavoritePickPrompt userId={userId} onRequestSignIn={onRequestSignIn} onActiveChange={setFavoritePromptActive} />
+      <FavoritePickPrompt userId={userId} onEnsureGuest={onEnsureGuest} onRequestSignIn={onRequestSignIn} onActiveChange={setFavoritePromptActive} />
       <CommunityFavoritesBoard onAddAnime={addAnime} onAddManga={addManga} />
       <TonightsPick
         userId={userId}
@@ -2397,7 +2412,7 @@ function CommunityFavoritesBoard({ onAddAnime, onAddManga }: { onAddAnime: (anim
   const [openPick, setOpenPick] = useState<FavoritePick | null>(null);
 
   useEffect(() => {
-    if (!isSupabaseConfigured) {
+    if (!isFirebaseConfigured) {
       setLoading(false);
       return;
     }
@@ -2415,7 +2430,7 @@ function CommunityFavoritesBoard({ onAddAnime, onAddManga }: { onAddAnime: (anim
     };
   }, []);
 
-  if (!isSupabaseConfigured || loading || !picks.length) return null;
+  if (!isFirebaseConfigured || loading || !picks.length) return null;
 
   return (
     <Card className="grid gap-3">
@@ -4392,9 +4407,11 @@ function AdminPage({ onBack }: { onBack: () => void }) {
 
 function App() {
   const [userId, setUserId] = useState("");
+  const [isGuest, setIsGuest] = useState(false);
+  const guestSessionRef = useRef<Promise<string> | null>(null);
   const [data, setData] = useState<AppData>(() => loadData());
-  const [authLoading, setAuthLoading] = useState(isSupabaseConfigured);
-  const [cloudSaveReady, setCloudSaveReady] = useState(!isSupabaseConfigured);
+  const [authLoading, setAuthLoading] = useState(isFirebaseConfigured);
+  const [cloudSaveReady, setCloudSaveReady] = useState(!isFirebaseConfigured);
   const [saveError, setSaveError] = useState("");
   const [page, setPage] = useState<AppPage>("home");
   const [exploreDeepLink, setExploreDeepLink] = useState<{ mode: ExploreMode; mal_id: number } | null>(null);
@@ -4413,14 +4430,15 @@ function App() {
   const lastActivityAtRef = useRef(Date.now());
   useTheme(data.settings);
 
-  // Track every page navigation as a page view
+  const [consent, setConsent] = useState<CookieConsent | null>(() => getStoredConsent());
+  // Optional analytics only run after the visitor accepts.
   useEffect(() => {
-    logPageView(page, userId || null);
-  }, [page, userId]);
+    if (consent === "accepted") logPageView(page, userId || null);
+  }, [page, userId, consent]);
 
   useEffect(() => {
-    if (!isSupabaseConfigured || userId) {
-      if (!isSupabaseConfigured) setAuthLoading(false);
+    if (!isFirebaseConfigured || userId) {
+      if (!isFirebaseConfigured) setAuthLoading(false);
       return;
     }
     if (getAuthHashType() === "recovery") {
@@ -4432,14 +4450,16 @@ function App() {
       try {
         const session = await getCurrentSession();
         if (!session?.user || cancelled) return;
+        await recoverGuestMerges(session.user.id);
         const profile = (await loadProfile(session.user.id)) || userToProfileFallback(session.user);
         const nextData = await loadCloudData(session.user.id);
         if (cancelled) return;
         setCloudSaveReady(false);
         setActiveUser(session.user.id);
         setUserId(session.user.id);
+        setIsGuest(Boolean(session.user.is_anonymous));
         setIsAdmin(Boolean(profile.is_admin));
-        setMemberSince(profile.created_at || session.user.created_at);
+        setMemberSince(profile.created_at || session.user.created_at || "");
         setData({ ...nextData, settings: { ...nextData.settings, username: profile.username, avatar: profile.avatar, bio: profile.bio || nextData.settings.bio, isPublic: profile.is_public } });
         markProfileSeen(session.user.id).catch(() => undefined);
         window.setTimeout(() => setCloudSaveReady(true), 0);
@@ -4456,7 +4476,7 @@ function App() {
   }, [userId]);
 
   useEffect(() => {
-    if (!userId || isSupabaseConfigured) return;
+    if (!userId || isFirebaseConfigured) return;
     const loaded = loadData(userId);
     const user = findUserById(userId);
     const name = user?.name || userId;
@@ -4466,7 +4486,7 @@ function App() {
 
   useEffect(() => {
     if (!userId) return;
-    if (!isSupabaseConfigured) {
+    if (!isFirebaseConfigured) {
       saveData(userId, data);
       return;
     }
@@ -4479,9 +4499,41 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [cloudSaveReady, data, userId]);
 
+  const ensureGuest = async (): Promise<string> => {
+    if (userId) return userId;
+    if (!guestSessionRef.current) {
+      guestSessionRef.current = (async () => {
+        const user = await signInAsGuest();
+        const profile = (await loadProfile(user.id)) || userToProfileFallback(user);
+        const saved = await loadCloudData(user.id);
+        setCloudSaveReady(false);
+        setActiveUser(user.id);
+        setUserId(user.id);
+        setIsGuest(Boolean(user.is_anonymous));
+        setIsAdmin(Boolean(profile.is_admin));
+        setMemberSince(profile.created_at || user.created_at || "");
+        setData({ ...saved, settings: { ...saved.settings, username: profile.username, avatar: profile.avatar, bio: profile.bio || saved.settings.bio, isPublic: profile.is_public } });
+        window.setTimeout(() => setCloudSaveReady(true), 0);
+        return user.id;
+      })().finally(() => { guestSessionRef.current = null; });
+    }
+    return guestSessionRef.current;
+  };
+
+  const linkGoogle = async () => {
+    try {
+      setSaveError("");
+      setCloudSaveReady(false);
+      await linkGuestWithGoogle(data);
+    } catch (err) {
+      setCloudSaveReady(true);
+      setSaveError(friendlyAuthError(err, "Could not link Google. Your guest library remains on this device."));
+    }
+  };
+
   const updateData = (patch: Partial<AppData>) => setData((prev) => ({ ...prev, ...patch }));
   const logEvent = (eventType: string, metadata: Record<string, unknown> = {}) => {
-    if (!isSupabaseConfigured || !userId) return;
+    if (!isFirebaseConfigured || !userId) return;
     logActivityEvent(userId, eventType, metadata).catch(() => undefined);
   };
 
@@ -4551,6 +4603,7 @@ function App() {
     setCloudSaveReady(!user.isCloud);
     setActiveUser(user.id);
     setUserId(user.id);
+    setIsGuest(false);
     setIsAdmin(Boolean(user.isAdmin));
     setMemberSince(user.memberSince || "");
     setPage("home");
@@ -4559,7 +4612,7 @@ function App() {
   };
 
   const handleLogout = async (notice = "") => {
-    if (isSupabaseConfigured) {
+    if (isFirebaseConfigured) {
       try {
         await signOutCloud();
       } catch (err) {
@@ -4569,6 +4622,7 @@ function App() {
     setCloudSaveReady(false);
     setActiveUser("");
     setUserId("");
+    setIsGuest(false);
     setIsAdmin(false);
     setMemberSince("");
     setData(loadData());
@@ -4579,7 +4633,7 @@ function App() {
   };
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || isGuest) return;
     let timeoutId: number | undefined;
     const signOutForInactivity = () => {
       handleLogout("You were signed out after being inactive. Sign in again to continue.");
@@ -4611,12 +4665,12 @@ function App() {
       activityEvents.forEach((eventName) => window.removeEventListener(eventName, recordActivity));
       document.removeEventListener("visibilitychange", checkVisibility);
     };
-  }, [userId]);
+  }, [userId, isGuest]);
 
   const handleDeleteAccount = async () => {
     setSaveError("");
     try {
-      if (isSupabaseConfigured) {
+      if (isFirebaseConfigured) {
         await deleteCloudAccount();
       }
       setCloudSaveReady(false);
@@ -4635,7 +4689,7 @@ function App() {
   const handleSaveProfile = async (profileSettings: Pick<Settings, "username" | "avatar" | "bio" | "isPublic">) => {
     const nextSettings = { ...data.settings, ...profileSettings };
     setData((prev) => ({ ...prev, settings: { ...prev.settings, ...profileSettings } }));
-    if (isSupabaseConfigured && userId) {
+    if (isFirebaseConfigured && userId) {
       await saveCloudData(userId, { ...data, settings: nextSettings });
       await upsertProfile({
         id: userId,
@@ -4708,6 +4762,7 @@ function App() {
     const noop = () => {};
     return (
       <div className="page-shell min-h-screen text-slate-900 dark:text-slate-100">
+        {saveError && <p role="alert" className="mx-auto max-w-6xl px-4 text-rose-600">{saveError}</p>}
         <PublicHeader
           theme={data.settings.theme}
           activePage={page}
@@ -4756,14 +4811,28 @@ function App() {
         {page === "add" && selectedAnime && (
           <AddEntryPage
             anime={selectedAnime}
-            onSave={guestSave}
+            onSave={async (entry) => {
+              try {
+                await ensureGuest();
+                addEntry(entry);
+                setSelectedAnime(null);
+                setPage("stuff");
+              } catch (err) { setSaveError(friendlyAuthError(err, "Could not start your guest session.")); }
+            }}
             onCancel={() => { setSelectedAnime(null); setPage("stuff"); }}
           />
         )}
         {page === "add-manga" && selectedManga && (
           <AddMangaPage
             manga={selectedManga}
-            onSave={guestSave}
+            onSave={async (entry) => {
+              try {
+                await ensureGuest();
+                addMangaEntry(entry);
+                setSelectedManga(null);
+                setPage(entry.mediaType === "manhwa" ? "manhwa" : entry.mediaType === "light-novel" ? "light-novel" : "manga");
+              } catch (err) { setSaveError(friendlyAuthError(err, "Could not start your guest session.")); }
+            }}
             onCancel={() => { setSelectedManga(null); setPage(selectedManga.mediaType === "manhwa" ? "manhwa" : selectedManga.mediaType === "light-novel" ? "light-novel" : "manga"); }}
           />
         )}
@@ -4771,6 +4840,7 @@ function App() {
           <HomePage
             addAnime={startAddFlow}
             addManga={startAddMangaFlow}
+            onEnsureGuest={ensureGuest}
             userId={userId}
             onRequestSignIn={(msg) => {
               setAuthNotice(msg);
@@ -4786,7 +4856,7 @@ function App() {
         <div className="mx-auto max-w-6xl px-3 pb-6 pt-2 sm:px-4">
           <SiteFooter />
         </div>
-        <CookieBanner onConsent={() => {}} />
+        <CookieBanner onConsent={setConsent} />
       </div>
     );
   }
@@ -4795,6 +4865,8 @@ function App() {
     <div className="page-shell min-h-screen text-slate-900 dark:text-slate-100">
       <Header
         user={{ name: data.settings.username, avatar: data.settings.avatar }}
+        isGuest={isGuest}
+        onLinkGoogle={linkGoogle}
         theme={data.settings.theme}
         isAdmin={isAdmin}
         streakDays={data.settings.streakDays}
@@ -4814,9 +4886,9 @@ function App() {
       />
       {saveError && <div className="mx-auto mt-3 max-w-6xl px-3 text-sm text-rose-600 dark:text-rose-200 sm:px-4">{saveError}</div>}
       {reportOpen && <ReportIssueModal userId={userId} onClose={() => setReportOpen(false)} />}
-      <CookieBanner onConsent={() => {}} />
+      <CookieBanner onConsent={setConsent} />
       {confirmAction === "logout" && (
-        <ConfirmModal title="Sign out?" message="Your latest changes are saved to your account before you leave." confirmLabel="Sign out" tone="neutral" onCancel={() => setConfirmAction(null)} onConfirm={handleLogout} />
+        <ConfirmModal title="Sign out?" message={isGuest ? "Link Google first to keep your guest library across devices. Signing out may make this guest library inaccessible." : "Your latest changes are saved to your account before you leave."} confirmLabel="Sign out" tone="neutral" onCancel={() => setConfirmAction(null)} onConfirm={handleLogout} />
       )}
       {confirmAction === "delete-account" && (
         <ConfirmModal title="Delete account" message="This permanently removes your account and saved AnimeBoxD data. This cannot be undone." confirmLabel="Delete account" requiresText="DELETE" onCancel={() => setConfirmAction(null)} onConfirm={handleDeleteAccount} />

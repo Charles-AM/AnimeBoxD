@@ -1,0 +1,40 @@
+name: Firebase migration checks
+on:
+  push:
+    branches: [migration/firebase-backend]
+  pull_request:
+    branches: [main]
+concurrency:
+  group: firebase-migration-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  build-and-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Summarize dependency advisories
+        run: |
+          npm audit --json > /tmp/audit.json || true
+          node -e 'const a=require("/tmp/audit.json"); console.log(JSON.stringify(Object.entries(a.vulnerabilities || {}).map(([name,v])=>({name,severity:v.severity,via:v.via.map(x=>typeof x==="string"?x:x.title),fix:v.fixAvailable})),null,2))'
+      - run: npm run build
+      - run: node --test tests/firebase/merge.test.mjs
+      - run: npm install --prefix netlify/functions --omit=dev --no-package-lock
+      - run: node --test tests/firebase/notify.test.mjs
+      - run: npm install --prefix migration --no-package-lock
+      - run: |
+          echo '{"version":1,"auth_users":[]}' > /tmp/empty-export.json
+          FIREBASE_PROJECT_ID=demo-animeboxd node migration/import.mjs /tmp/empty-export.json
+      - run: node --check migration/import.mjs
+      - run: npm install --prefix tests/firebase
+      - run: npx --yes firebase-tools@14.7.0 emulators:exec --only firestore --project demo-animeboxd "node --test tests/firebase/rules.test.mjs"

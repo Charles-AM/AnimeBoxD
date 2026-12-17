@@ -31,7 +31,7 @@ export function CookieBanner({ onConsent }: { onConsent: (choice: CookieConsent)
         <div className="min-w-0">
           <p className="text-sm font-bold text-slate-900 dark:text-white">Quick heads-up</p>
           <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            We use cookies to keep you signed in and save your settings. No ads or tracking.{" "}
+            Essential storage keeps you signed in. Accept to share page visits with site analytics, including your account ID when signed in.{" "}
             <a href="/privacy.html" className="font-semibold text-teal-600 underline underline-offset-2 dark:text-teal-400" target="_blank" rel="noopener noreferrer">
               Privacy Policy
             </a>

@@ -1,47 +1,38 @@
 # AnimeBoxD
 
-AnimeBoxD is a Letterboxd-style anime and manga tracker built with React, Vite, and TypeScript.
+AnimeBoxD is a Letterboxd-style anime and manga tracker built with React, Vite and TypeScript.
 
 ## Features
 
-- Search anime, manga, manhwa, and light novels with Tenrai (MyAnimeList reference data)
-- Track watch/read status, ratings, favorites, and personal notes
-- Create reviews, diary-style entries, and custom lists
+- Search anime, manga, manhwa and light novels with Tenrai and Jikan
+- Track watch and read status, ratings, favorites and notes
+- Create reviews, diary entries and custom lists
 - View dashboard insights and activity visualizations
-- Toggle light/dark theme and personalize profile settings
-- Use local demo mode or connect Supabase for cloud accounts and synced data
+- Manage profiles and themes
+- Sync accounts and libraries with Firebase Authentication and Firestore
+- Review reports, activity and consent-based analytics in the admin dashboard
 
-## Tech Stack
+## Local development
 
-- React 18 + TypeScript
-- Vite
-- Tailwind CSS
-- Recharts + react-calendar-heatmap
-- Supabase (backend/auth)
-
-## Getting Started
-
-### 1) Install dependencies
-
-```bash
-npm install
-```
-
-### 2) Run the app
-
-```bash
+```sh
+npm ci
+cp .env.example .env
 npm run dev
 ```
 
-The app runs on the local Vite development server.
+Fill in the Firebase configuration in `.env` to use cloud accounts. Local development without configuration uses demo storage. Production account access requires Firebase configuration.
 
+```sh
+npm run build
+npm run preview
+```
 
-## Available Scripts
+## Firebase setup and migration
 
-- `npm run dev` — start local development server
-- `npm run build` — type-check and build production assets
-- `npm run preview` — preview the production build locally
+See [docs/firebase-migration.md](docs/firebase-migration.md) for setup, data export, import, security rules, optional email notifications and deployment checks.
+
+The Supabase SQL files are retained for historical reference and data export.
 
 ## Credits
 
-Anime and manga metadata is sourced via Tenrai and MyAnimeList reference APIs (with Jikan as a backup). All third-party titles, artwork, and trademarks belong to their respective owners.
+Anime and manga metadata comes from Tenrai and MyAnimeList reference APIs, with Jikan as a backup. Third-party titles, artwork and trademarks belong to their respective owners.

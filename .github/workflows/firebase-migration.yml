@@ -28,6 +28,7 @@ jobs:
           npm audit --json > /tmp/audit.json || true
           node -e 'const a=require("/tmp/audit.json"); console.log(JSON.stringify(Object.entries(a.vulnerabilities || {}).map(([name,v])=>({name,severity:v.severity,via:v.via.map(x=>typeof x==="string"?x:x.title),fix:v.fixAvailable})),null,2))'
       - run: npm run build
+      - run: node --test tests/firebase/merge.test.mjs
       - run: npm install --prefix netlify/functions --omit=dev --no-package-lock
       - run: node --test tests/firebase/notify.test.mjs
       - run: npm install --prefix migration --no-package-lock

@@ -7,7 +7,7 @@ The React app uses Firebase Authentication and Cloud Firestore. Netlify hosts th
 1. Create a Firebase project on the Spark plan. Register a web app and copy its web configuration.
 2. Create the default Firestore database in production mode. Choose the region carefully because it cannot be changed in place.
 3. Enable Email/Password and Google under Authentication > Sign-in method. Configure the Google support email and authorized domains for your production and preview hosts. Add localhost for local testing if needed.
-4. Set the following Netlify environment variables for the build. Use the values from the Firebase web app settings.
+4. The AnimeBoxD public web configuration is included in `src/lib/firebase.ts`. To use a different Firebase project, set these Netlify build variables.
 
 ```text
 VITE_FIREBASE_API_KEY
@@ -18,9 +18,9 @@ VITE_SITE_URL
 VITE_ADMIN_NOTIFICATIONS_ENABLED=false
 ```
 
-Set `VITE_SITE_URL` to the full production URL, such as `https://animeboxd.app/`. Firebase web configuration is public. Never put a service account key or email API key in a variable beginning with `VITE_`.
+Set `VITE_SITE_URL` to the full production URL, such as `https://animeboxd.app/`. Use the preview URL for preview builds. Firebase web configuration is public. Never put a service account key or email API key in a variable beginning with `VITE_`.
 
-5. Install the Firebase CLI and sign in, then deploy the checked-in rules and indexes to the destination project.
+5. Deploy the checked-in rules and indexes to the destination project. They can also be published in the Firebase console.
 
 ```sh
 npx firebase-tools login

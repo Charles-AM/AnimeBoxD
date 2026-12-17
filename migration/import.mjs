@@ -89,7 +89,7 @@ for (const p of data.profiles || []) {
 for (const row of data.user_app_data || []) {
   await create("user_app_data", row.user_id, { data: row.data || {}, updated_at: timestamp(row.updated_at) });
 }
-for (const collection of ["user_reports", "activity_events", "page_views", "favorite_picks"]) {
+for (const collection of ["user_reports", "activity_events", "page_views", "favorite_picks", "admin_notifications"]) {
   for (const row of data[collection] || []) {
     const { id, ...fields } = row;
     const docId = collection === "favorite_picks" ? (row.user_id || row.session_id) : id;

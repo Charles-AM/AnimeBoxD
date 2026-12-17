@@ -88,3 +88,28 @@ Use a verified Resend sender for `ADMIN_EMAIL_FROM`. Signup notification is sent
 ## Free-tier limits
 
 Spark has daily Firestore read/write limits and authentication email quotas. The app records optional page visits only after analytics consent. The admin dashboard reads multiple documents, so monitor usage. Netlify Functions and Resend have separate allowances. Do not enable billing unless you choose to.
+
+## Importing a downloaded Supabase backup
+
+The backup contains private data. Store it outside the repository with restricted permissions. The extractor supports Supabase logical SQL backups compressed with gzip. It does not restore Storage objects.
+
+```sh
+umask 077
+python3 migration/from-backup.py /private/source.backup.gz /private/export.json
+npm install --prefix migration
+export FIREBASE_PROJECT_ID=YOUR_PROJECT_ID
+node migration/import.mjs /private/export.json
+```
+
+Use an authenticated Google Application Default Credentials environment for the reviewed destination. The dry run makes no remote writes. After approval, run the import once against an empty destination and verify the results.
+
+```sh
+node migration/import.mjs /private/export.json --apply
+node migration/verify.mjs /private/export.json
+```
+
+The verifier compares collection counts, account identifiers and emails, library contents and administrator roles. If the import fails after writing data, inspect the destination before retrying. The importer refuses to overwrite existing accounts.
+
+The Google and guest experience leaves email/password sign-in disabled. Imported password-only users need a Google account with a matching verified email for account linking to work. Test this with an affected account before cutover. Users unable to link need a separately approved recovery plan. A backup reflects its snapshot date and excludes later changes.
+
+Remove temporary private exports after verification under the agreed retention plan. Never commit exports or credentials.

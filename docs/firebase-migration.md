@@ -6,7 +6,7 @@ The React app uses Firebase Authentication and Cloud Firestore. Netlify hosts th
 
 1. Create a Firebase project on the Spark plan. Register a web app and copy its web configuration.
 2. Create the default Firestore database in production mode. Choose the region carefully because it cannot be changed in place.
-3. Enable Email/Password and Google under Authentication > Sign-in method. Configure the Google support email and authorized domains for your production and preview hosts. Add localhost for local testing if needed.
+3. Enable Anonymous and Google under Authentication > Sign-in method. Configure the Google support email and authorized domains for your production and preview hosts. Google requires an eligible support email or Google Group. Add localhost for local testing if needed. Email/password is disabled for new users in this flow. Existing password accounts need a separately reviewed sign-in or recovery plan before cutover.
 4. The AnimeBoxD public web configuration is included in `src/lib/firebase.ts`. To use a different Firebase project, set these Netlify build variables.
 
 ```text
@@ -77,6 +77,7 @@ Use a verified Resend sender for `ADMIN_EMAIL_FROM`. Signup notification is sent
 
 - Run `npm ci` and `npm run build`. The GitHub workflow also runs Firestore security tests against the emulator.
 - Test email signup, verification, password reset, Google sign-in, sign-out and account deletion with test accounts.
+- Confirm the updated Firestore rules are deployed before testing guest sessions.
 - Test library changes, reviews, lists, diary, favorites and profile settings across two browsers.
 - Confirm users cannot read another user's private data or grant themselves admin access.
 - Test reports, admin analytics, consent choices, favorite picks and optional email notifications.

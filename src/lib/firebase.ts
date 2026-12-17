@@ -97,7 +97,7 @@ function plain(value: unknown): unknown {
   return value;
 }
 
-function snapshotRow(snapshot: Sdk) {
+function snapshotRow(snapshot: Sdk): Record<string, unknown> & { id: string } {
   return { ...plain(snapshot.data()) as Record<string, unknown>, id: snapshot.id as string };
 }
 
@@ -180,7 +180,7 @@ async function notifyAdmin(kind: "signup" | "favorite") {
     const token = await auth.currentUser?.getIdToken();
     if (!token) return;
     await fetch("/.netlify/functions/notify", {
-      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      method: "POST", keepalive: true, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ kind })
     });
   } catch {

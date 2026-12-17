@@ -1,0 +1,84 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owner(id) { return signedIn() && request.auth.uid == id; }
+    function admin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function ownEvent() {
+      return signedIn() && request.resource.data.user_id == request.auth.uid;
+    }
+    function guestOrOwner() {
+      return request.resource.data.user_id == null || ownEvent();
+    }
+    function validPick() {
+      return request.resource.data.media_type in ['anime', 'manga', 'manhwa']
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 300
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 280;
+    }
+    match /admins/{id} {
+      allow get: if owner(id) || admin();
+      allow list: if admin();
+      allow create, update: if false;
+      allow delete: if owner(id);
+    }
+    match /profiles/{id} {
+      allow get: if owner(id) || admin();
+      allow list: if admin();
+      allow create: if owner(id)
+        && request.resource.data.keys().hasOnly(['username','avatar','bio','is_public','email','created_at','last_seen'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.created_at == request.time
+        && request.resource.data.last_seen == request.time;
+      allow update: if owner(id)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['username','avatar','bio','is_public','last_seen']);
+      allow delete: if owner(id);
+    }
+    match /user_app_data/{id} {
+      allow read: if owner(id) || admin();
+      allow create, update: if owner(id)
+        && request.resource.data.keys().hasOnly(['data','updated_at'])
+        && request.resource.data.data is map && request.resource.data.updated_at == request.time;
+      allow delete: if owner(id);
+    }
+    match /activity_events/{id} {
+      allow create: if ownEvent()
+        && request.resource.data.keys().hasOnly(['user_id','event_type','metadata','created_at'])
+        && request.resource.data.event_type is string && request.resource.data.event_type.size() <= 100
+        && request.resource.data.metadata is map && request.resource.data.created_at == request.time;
+      allow read, delete: if admin() || (signedIn() && resource.data.user_id == request.auth.uid);
+    }
+    match /page_views/{id} {
+      allow create: if guestOrOwner()
+        && request.resource.data.keys().hasOnly(['session_id','user_id','page','referrer','created_at'])
+        && request.resource.data.session_id is string && request.resource.data.session_id.size() <= 100
+        && request.resource.data.page is string && request.resource.data.page.size() <= 100
+        && request.resource.data.referrer is string && request.resource.data.referrer.size() <= 1000
+        && request.resource.data.created_at == request.time;
+      allow read, delete: if admin() || (signedIn() && resource.data.user_id == request.auth.uid);
+    }
+    match /user_reports/{id} {
+      allow create: if guestOrOwner()
+        && request.resource.data.keys().hasOnly(['user_id','name','email','category','priority','message','status','created_at'])
+        && request.resource.data.message is string && request.resource.data.message.size() > 0
+        && request.resource.data.message.size() <= 5000
+        && request.resource.data.status == 'new' && request.resource.data.created_at == request.time;
+      allow read, delete: if admin() || (signedIn() && resource.data.user_id == request.auth.uid);
+      allow update: if admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+    }
+    match /favorite_picks/{id} {
+      allow read: if true;
+      allow create: if guestOrOwner() && validPick()
+        && request.resource.data.keys().hasOnly(['user_id','session_id','media_type','mal_id','title','image_url','reason','created_at'])
+        && request.resource.data.created_at == request.time
+        && ((signedIn() && id == request.auth.uid) || (request.resource.data.user_id == null && id == request.resource.data.session_id));
+      allow update: if signedIn() && resource.data.user_id == request.auth.uid
+        && request.resource.data.user_id == resource.data.user_id && validPick();
+      allow delete: if admin() || (signedIn() && resource.data.user_id == request.auth.uid);
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

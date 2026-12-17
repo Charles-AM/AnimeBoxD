@@ -68,6 +68,11 @@ for (const hasPassword of [true, false]) {
     }
   }
 }
+// Existing members should not generate new signup emails after cutover.
+for (const { record } of supported) {
+  await db.collection("notification_deliveries").doc("signup_" + record.uid)
+    .create({ status: "migrated", created_at: new Date() });
+}
 const timestamp = value => value ? new Date(value) : new Date();
 async function create(collection, id, value) {
   if (!id || String(id).includes("/")) throw new Error("Invalid document ID.");

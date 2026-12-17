@@ -1,11 +1,13 @@
 import { createDefaultData, normalizeAppData } from "./storage";
 import type { AdminDashboardData, AdminPageView, AppData } from "../types/anime";
 
+// Public Firebase web identifiers. Security is enforced by Firestore rules and Auth.
+// Environment variables allow a separate project for local development or previews.
 const config = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID as string | undefined
+  apiKey: (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined) || "AIzaSyDO3yyLv4Hat-5ozw1OPXcXCKfLpVedCps",
+  authDomain: (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined) || "animeboxd-2acda.firebaseapp.com",
+  projectId: (import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined) || "animeboxd-2acda",
+  appId: (import.meta.env.VITE_FIREBASE_APP_ID as string | undefined) || "1:566568407027:web:41060d9658d0f6558dcc86"
 };
 export const isFirebaseConfigured = Object.values(config).every(Boolean);
 const siteUrl = () => (import.meta.env.VITE_SITE_URL as string | undefined) || window.location.origin + "/";

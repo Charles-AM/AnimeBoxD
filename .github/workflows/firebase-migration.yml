@@ -1,0 +1,26 @@
+name: Firebase migration checks
+on:
+  push:
+    branches: [migration/firebase-backend]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build-and-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run build
+      - run: node --check migration/import.mjs
+      - run: npm install --prefix tests/firebase
+      - run: npx --yes firebase-tools@14.7.0 emulators:exec --only firestore --project demo-animeboxd "node --test tests/firebase/rules.test.mjs"

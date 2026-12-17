@@ -30,5 +30,6 @@ select jsonb_build_object(
   'user_reports', pg_temp.export_public_table('user_reports'),
   'activity_events', pg_temp.export_public_table('activity_events'),
   'page_views', pg_temp.export_public_table('page_views'),
-  'favorite_picks', pg_temp.export_public_table('favorite_picks')
+  'favorite_picks', pg_temp.export_public_table('favorite_picks'),
+  'admin_notifications', pg_temp.export_public_table('admin_notifications')
 );

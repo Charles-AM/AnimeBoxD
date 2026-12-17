@@ -1,5 +1,5 @@
 [build]
-  command = "npm run build"
+  command = "npm install --prefix netlify/functions --omit=dev --no-package-lock && npm run build"
   publish = "dist"
 
 [[headers]]
@@ -19,3 +19,8 @@
   for = "/assets/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  external_node_modules = ["firebase-admin"]

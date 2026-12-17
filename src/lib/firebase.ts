@@ -260,16 +260,40 @@ export async function linkGuestWithGoogle(data: AppData) {
     localStorage.setItem(backupKey, JSON.stringify({ data, guestPick, guestUid: guest.uid }));
     const signed = await authApi.signInWithCredential(auth, credential);
     localStorage.setItem(backupKey, JSON.stringify({ data, guestPick, guestUid: guest.uid, targetUid: signed.user.uid }));
-    const existing = await loadCloudData(signed.user.uid);
+    try {
+      const existing = await loadCloudData(signed.user.uid);
     const { mergeGuestData } = await import("./merge-guest");
     await saveCloudData(signed.user.uid, mergeGuestData(existing, data));
     if (guestPick && !(await loadMyFavoritePick(signed.user.uid))) {
       await submitFavoritePick({ userId: signed.user.uid, mediaType: guestPick.media_type, malId: guestPick.mal_id ?? undefined, title: guestPick.title, imageUrl: guestPick.image_url || undefined, reason: guestPick.reason });
     }
-    localStorage.removeItem(backupKey);
-    await completeCloudSessionUser(mapUser(signed.user));
+      localStorage.removeItem(backupKey);
+      await completeCloudSessionUser(mapUser(signed.user));
+    } catch {
+      // The next session restore retries the saved merge.
+      window.location.reload();
+      return;
+    }
   }
   window.location.reload();
+}
+
+export async function recoverGuestMerges(userId: string) {
+  const prefix = "animeboxd-guest-recovery-";
+  for (const key of Object.keys(localStorage).filter((item) => item.startsWith(prefix))) {
+    const raw = localStorage.getItem(key);
+    if (!raw) continue;
+    const backup = JSON.parse(raw) as { targetUid?: string; data: AppData; guestPick?: FavoritePick };
+    if (backup.targetUid !== userId) continue;
+    const { mergeGuestData } = await import("./merge-guest");
+    const existing = await loadCloudData(userId);
+    await saveCloudData(userId, mergeGuestData(existing, backup.data));
+    if (backup.guestPick && !(await loadMyFavoritePick(userId))) {
+      const pick = backup.guestPick;
+      await submitFavoritePick({ userId, mediaType: pick.media_type, malId: pick.mal_id ?? undefined, title: pick.title, imageUrl: pick.image_url || undefined, reason: pick.reason });
+    }
+    localStorage.removeItem(key);
+  }
 }
 
 export async function signInWithGoogle() {

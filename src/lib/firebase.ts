@@ -24,23 +24,20 @@ export function getOrCreateSessionId() {
   }
 }
 
-// Firebase's official modular CDN SDK keeps this migration independent of a
-// package install. The SDK boundary is deliberately isolated in this module.
+// Firebase services are initialized lazily when the configured app needs them.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Sdk = Record<string, any>;
 type Services = { auth: Sdk; db: Sdk; authApi: Sdk; fs: Sdk };
 let services: Promise<Services> | undefined;
-const SDK_VERSION = "11.10.0";
 
 function connect(): Promise<Services> {
   if (!isFirebaseConfigured) return Promise.reject(new Error("Firebase is not configured."));
   if (!services) {
     services = (async () => {
-      const base = `https://www.gstatic.com/firebasejs/${SDK_VERSION}`;
       const [appApi, authApi, fs] = await Promise.all([
-        import(/* @vite-ignore */ `${base}/firebase-app.js`),
-        import(/* @vite-ignore */ `${base}/firebase-auth.js`),
-        import(/* @vite-ignore */ `${base}/firebase-firestore.js`)
+        import("firebase/app"),
+        import("firebase/auth"),
+        import("firebase/firestore")
       ]) as Sdk[];
       const app = appApi.initializeApp(config);
       const auth = authApi.getAuth(app);
@@ -175,6 +172,7 @@ export async function markProfileSeen(id: string) {
 }
 
 async function notifyAdmin(kind: "signup" | "favorite") {
+  if (import.meta.env.VITE_ADMIN_NOTIFICATIONS_ENABLED !== "true") return;
   try {
     const { auth } = await connect();
     const token = await auth.currentUser?.getIdToken();
